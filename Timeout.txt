@@ -1,0 +1,217 @@
+# Playwright Timeouts – Recap Notes
+
+## 1. ASSERTION TIMEOUT (expect)
+
+**Purpose:** Controls how long Playwright waits for an assertion to pass.
+
+**Example:**
+```typescript
+await expect(page.getByText('Success!')).toBeVisible();
+```
+
+### Three levels of configuration
+
+**A. Global – Applies to all assertions across the test suite**
+
+File: `playwright.config.ts`
+
+```typescript
+export default defineConfig({
+  expect: {
+    timeout: 10000
+  }
+});
+```
+
+**B. Test – Applies to configured assertions within a test**
+
+Use `expect.configure()` inside the test.
+
+```typescript
+const slowExpect = expect.configure({ timeout: 10000 });
+
+await slowExpect(locator).toBeVisible();
+```
+
+**C. Step – Applies to one specific assertion**
+
+Pass `timeout` directly to the assertion.
+
+```typescript
+await expect(page.getByText('Success!'))
+  .toBeVisible({ timeout: 10000 });
+```
+
+**Important points:**
+- Default assertion timeout = 5 seconds.
+- Assertion timeout is independent of test timeout.
+- Increasing assertion timeout does NOT increase the overall test timeout.
+
+---
+
+## 2. ACTION TIMEOUT (click, fill, waitFor, etc.)
+
+**Purpose:** Controls how long Playwright waits for an action or operation to complete.
+
+**Example:**
+
+```typescript
+await page.getByText('Get Started').click();
+```
+
+### Three levels of configuration
+
+**A. Global – Applies to all actions across the test suite**
+
+File: `playwright.config.ts`
+
+```typescript
+export default defineConfig({
+  use: {
+    actionTimeout: 10000
+  }
+});
+```
+
+**B. Test / Page – Applies to actions using the page's default timeout**
+
+Use `page.setDefaultTimeout()`.
+
+```typescript
+page.setDefaultTimeout(10000);
+
+await page.getByText('Get Started').click();
+```
+
+**C. Step – Applies to one specific action**
+
+Pass `timeout` directly to the action.
+
+```typescript
+await page.getByText('Get Started')
+  .click({ timeout: 10000 });
+```
+
+**Important points:**
+- Default action timeout = 0 (no separate action timeout limit).
+- Actions are still governed by the overall test timeout.
+- `page.setDefaultTimeout()` affects actions and other page operations that use the page default timeout.
+- It does NOT configure assertion timeouts.
+- An explicit action timeout cannot extend the overall test execution beyond the test timeout.
+
+---
+
+## 3. TEST TIMEOUT (entire test function)
+
+**Purpose:** Controls how long the entire test function is allowed to execute.
+
+**Example:** A test containing multiple steps:
+
+1. Navigate to a page (goto).
+2. Click a button.
+3. Fill a form.
+4. Click Submit.
+5. Verify the result using assertions.
+
+### Three levels of configuration
+
+**A. Global – Applies to every test in the suite**
+
+File: `playwright.config.ts`
+
+```typescript
+export default defineConfig({
+  timeout: 60000
+});
+```
+
+**B. Test – Applies to one specific test**
+
+Use `test.setTimeout()` inside the test.
+
+```typescript
+test('checkout flow', async ({ page }) => {
+
+  test.setTimeout(60000);
+
+  // Test steps go here
+
+});
+```
+
+**C. Step – Not applicable**
+
+Test timeout does not have a per-line override.
+
+It controls the maximum execution time for the entire test function.
+
+**Important points:**
+- Default test timeout = 30 seconds.
+- Test timeout is one cumulative clock.
+- It does NOT reset between individual steps.
+- When the test timeout expires, the test is terminated.
+- Bonus shortcut: `test.slow()` triples the default test timeout.
+
+Example:
+
+```typescript
+test('slow checkout flow', async ({ page }) => {
+
+  test.slow();
+
+  // Default 30 seconds becomes 90 seconds
+
+});
+```
+
+---
+
+## 4. GOLDEN RULE – HOW TIMEOUTS WORK TOGETHER
+
+An explicit timeout (whether configured globally or at the operation level) controls the maximum time allowed for that particular operation.
+
+However, it can NEVER extend execution beyond the overall Test Timeout.
+
+**Example:**
+
+- Test timeout = 30 seconds.
+- Assertion timeout = 10 seconds.
+- Action timeout = 10 seconds.
+
+If the test has already consumed 25 seconds, an operation cannot use another 10 seconds and exceed the 30-second test limit.
+
+The overall Test Timeout is always the ultimate ceiling.
+
+If the Test Timeout expires first, execution stops regardless of the action or assertion timeout settings.
+
+---
+
+## 5. QUICK MEMORY HOOK
+
+**ASSERTIONS → "Is it there?"**
+- Default: 5 seconds.
+- Controls how long Playwright waits for an expected condition to become true.
+- Configured using `expect`.
+
+**ACTIONS → "Do it now."**
+- Default: 0 (no separate timeout).
+- Controls how long Playwright waits for an action to complete.
+- Configured using `actionTimeout`, `page.setDefaultTimeout()` or a step-level timeout.
+
+**TEST → "How long can the whole thing run?"**
+- Default: 30 seconds.
+- Controls the entire test execution.
+- Configured using `timeout` or `test.setTimeout()`.
+- This is the ultimate execution ceiling.
+
+---
+
+## 6. QUICK REFERENCE TABLE
+
+| Timeout Type | Default | Global Configuration | Test/Page Configuration | Step Configuration |
+|---|---|---|---|---|
+| Assertion | 5s | `expect.timeout` | `expect.configure()` | Assertion `{ timeout }` |
+| Action | 0 | `use.actionTimeout` | `page.setDefaultTimeout()` | Action `{ timeout }` |
+| Test | 30s | `timeout` | `test.setTimeout()` | Not applicable |
+
+**Remember:** Assertion, Action and Test timeouts serve three different purposes. Understanding which clock controls which operation is essential when debugging Playwright test failures.
